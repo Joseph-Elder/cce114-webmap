@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Utah Dams Map</title>
+  <title>Utah Dams: Hazard Potential &amp; Hydroelectric Power</title>
   <!-- Leaflet CSS -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
@@ -22,10 +22,18 @@
       background-color: #1e3a8a;
       color: white;
       padding: 12px 20px;
-      font-size: 1.25rem;
-      font-weight: bold;
       box-shadow: 0 2px 4px rgba(0,0,0,0.2);
       z-index: 1000;
+    }
+    header h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      margin: 0;
+    }
+    header p {
+      font-size: 0.85rem;
+      color: #dbeafe;
+      margin-top: 2px;
     }
     #map {
       flex: 1;
@@ -35,9 +43,20 @@
       background-color: #f3f4f6;
       color: #374151;
       padding: 8px 20px;
-      font-size: 0.875rem;
+      font-size: 0.82rem;
       border-top: 1px solid #d1d5db;
-      text-align: right;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    footer a {
+      color: #1d4ed8;
+      text-decoration: none;
+    }
+    footer a:hover {
+      text-decoration: underline;
     }
     .popup-table {
       border-collapse: collapse;
@@ -54,13 +73,81 @@
       color: #374151;
       white-space: nowrap;
     }
+    .legend {
+      background: white;
+      padding: 10px 12px;
+      border-radius: 6px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+      font-size: 0.8rem;
+      line-height: 1.5;
+      color: #1f2937;
+    }
+    .legend h4 {
+      margin: 0 0 6px;
+      font-size: 0.85rem;
+      color: #111827;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 4px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .legend-item input[type="checkbox"] {
+      cursor: pointer;
+      accent-color: #1e3a8a;
+    }
+    .legend-count {
+      margin-left: auto;
+      padding-left: 10px;
+      color: #6b7280;
+      font-size: 0.75rem;
+    }
+    .legend-swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      display: inline-block;
+      border: 1.5px solid;
+      flex-shrink: 0;
+    }
+    .legend-note {
+      margin-top: 6px;
+      padding-top: 5px;
+      border-top: 1px solid #e5e7eb;
+      color: #6b7280;
+      font-size: 0.75rem;
+    }
+    .hydro-bolt-icon {
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .hydro-bolt-icon svg {
+      display: block;
+      filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.75));
+    }
   </style>
 </head>
 <body>
 
-  <header>Utah Dams Map</header>
+  <header>
+    <h1>Utah Dams: Hazard Potential &amp; Hydroelectric Power</h1>
+    <p>Downstream hazard classification, storage capacity, and hydroelectric generation across Utah</p>
+  </header>
   <div id="map"></div>
-  <footer>Data: USACE National Inventory of Dams (NID)</footer>
+  <footer>
+    <span>Created by Joseph Elder &bull; CCE 114 Web Mapping</span>
+    <span>
+      Data: <a href="https://nid.sec.usace.army.mil/" target="_blank" rel="noopener">USACE National Inventory of Dams (NID)</a>
+      &amp; <a href="https://www.bts.gov/ntad" target="_blank" rel="noopener">USDOT BTS (NTAD)</a>
+      &bull; Basemap: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>
+      &bull; Built with <a href="https://leafletjs.com/" target="_blank" rel="noopener">Leaflet</a>
+    </span>
+  </footer>
 
   <!-- Leaflet JS -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -74,6 +161,65 @@
       attribution: '&copy; <a href="https://openstreetmap.org">OpenStreetMap</a> contributors'
     }).addTo(map);
 
+    const HAZARD_STYLES = {
+      '4': { label: 'High',         fillColor: '#dc2626', color: '#991b1b' },
+      '3': { label: 'Significant',  fillColor: '#f59e0b', color: '#b45309' },
+      '2': { label: 'Low',          fillColor: '#3b82f6', color: '#1d4ed8' },
+      '1': { label: 'Undetermined', fillColor: '#6b7280', color: '#374151' }
+    };
+
+    function getHazardStyle(code) {
+      return HAZARD_STYLES[String(code)] || HAZARD_STYLES['1'];
+    }
+
+    function getDamRadius(storage) {
+      if (typeof storage !== 'number' || Number.isNaN(storage)) return 4.5;
+      if (storage >= 100000) return 10;
+      if (storage >= 10000) return 8;
+      if (storage >= 1000) return 6;
+      return 4.5;
+    }
+
+    const HYDRO_BOLT_SVG =
+      '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">' +
+        '<path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z" fill="#fde047" stroke="#111827" stroke-width="1.6" stroke-linejoin="round"/>' +
+      '</svg>';
+
+    const hydroIcon = L.divIcon({
+      className: 'hydro-bolt-icon',
+      html: HYDRO_BOLT_SVG,
+      iconSize: [16, 16],
+      iconAnchor: [8, 8]
+    });
+
+    const hazardLayers = {
+      '4': L.layerGroup().addTo(map),
+      '3': L.layerGroup().addTo(map),
+      '2': L.layerGroup().addTo(map),
+      '1': L.layerGroup().addTo(map)
+    };
+    const activeHazards = new Set(['4', '3', '2', '1']);
+    const hydroLayer = L.layerGroup().addTo(map);
+    const hydroEntries = [];
+    let showHydro = true;
+
+    function syncHydroLayer() {
+      hydroLayer.clearLayers();
+      if (!showHydro) return;
+      for (const entry of hydroEntries) {
+        if (activeHazards.has(entry.hazardCode)) {
+          entry.bolt.addTo(hydroLayer);
+        }
+      }
+    }
+
+    function isHydroelectric(props) {
+      if (!props) return false;
+      if (props.isHydroelectric === true) return true;
+      const purposes = props.purposeIds ? String(props.purposeIds).split(';') : [];
+      return purposes.includes('6') || String(props.primaryPur) === '6';
+    }
+
     function escapeHtml(value) {
       return String(value)
         .replace(/&/g, '&amp;')
@@ -82,8 +228,8 @@
         .replace(/"/g, '&quot;');
     }
 
-    // Load dams_utah.geojson from the same folder
-    fetch('dams_utah.geojson')
+    // Load utah_dams.geojson from the same folder
+    fetch('utah_dams.geojson')
       .then(response => {
         if (!response.ok) {
           throw new Error(`HTTP error! Status: ${response.status}`);
@@ -91,45 +237,124 @@
         return response.json();
       })
       .then(data => {
-        const geojsonLayer = L.geoJSON(data, {
-          style: function () {
-            return {
-              color: '#2563eb',
-              weight: 2,
-              opacity: 1,
-              fillColor: '#3b82f6',
-              fillOpacity: 0.4
-            };
-          },
+        const counts = { '4': 0, '3': 0, '2': 0, '1': 0, hydro: 0 };
+        const bounds = L.latLngBounds([]);
+
+        L.geoJSON(data, {
           pointToLayer: function (feature, latlng) {
+            const props = feature.properties || {};
+            const code = HAZARD_STYLES[String(props.publicHaza)] ? String(props.publicHaza) : '1';
+            const hazard = getHazardStyle(code);
             return L.circleMarker(latlng, {
-              radius: 6,
-              fillColor: '#3b82f6',
-              color: '#1d4ed8',
+              radius: getDamRadius(props.nidStorage),
+              fillColor: hazard.fillColor,
+              color: hazard.color,
               weight: 1.5,
               opacity: 1,
               fillOpacity: 0.8
             });
           },
           onEachFeature: function (feature, layer) {
-            if (feature.properties) {
+            const props = feature.properties || {};
+            const code = HAZARD_STYLES[String(props.publicHaza)] ? String(props.publicHaza) : '1';
+            counts[code]++;
+
+            if (typeof layer.getLatLng === 'function') {
+              bounds.extend(layer.getLatLng());
+            }
+
+            if (props) {
               let rows = '';
-              for (const [key, value] of Object.entries(feature.properties)) {
-                rows += `<tr><td>${escapeHtml(key)}</td><td>${value !== null ? escapeHtml(value) : ''}</td></tr>`;
+              for (const [key, value] of Object.entries(props)) {
+                let displayValue = value !== null ? value : '';
+                if (key === 'publicHaza' && value !== null) {
+                  displayValue = `${getHazardStyle(value).label} (${value})`;
+                } else if (key === 'isHydroelectric') {
+                  displayValue = value ? 'Yes' : 'No';
+                }
+                rows += `<tr><td>${escapeHtml(key)}</td><td>${escapeHtml(displayValue)}</td></tr>`;
               }
               layer.bindPopup(`<div style="max-height: 200px; overflow-y: auto;"><table class="popup-table">${rows}</table></div>`);
             }
-          }
-        }).addTo(map);
 
-        if (geojsonLayer.getBounds().isValid()) {
-          map.fitBounds(geojsonLayer.getBounds());
+            layer.addTo(hazardLayers[code]);
+
+            if (isHydroelectric(props) && typeof layer.getLatLng === 'function') {
+              counts.hydro++;
+              const bolt = L.marker(layer.getLatLng(), {
+                icon: hydroIcon,
+                interactive: false,
+                keyboard: false
+              });
+              hydroEntries.push({ bolt: bolt, hazardCode: code });
+            }
+          }
+        });
+
+        syncHydroLayer();
+
+        for (const key of ['4', '3', '2', '1', 'hydro']) {
+          const el = document.getElementById(`count-${key}`);
+          if (el) el.textContent = `(${counts[key]})`;
+        }
+
+        if (bounds.isValid()) {
+          map.fitBounds(bounds);
         }
       })
       .catch(error => {
         console.error('Error loading GeoJSON:', error);
-        alert('Could not load dams_utah.geojson. Make sure you are serving this folder over HTTP (e.g., Live Server or python -m http.server) and check the browser console (F12).');
+        alert('Could not load utah_dams.geojson. Make sure you are serving this folder over HTTP (e.g., Live Server or python -m http.server) and check the browser console (F12).');
       });
+
+    // Add interactive hazard potential legend & category toggles
+    const legend = L.control({ position: 'bottomright' });
+    legend.onAdd = function () {
+      const div = L.DomUtil.create('div', 'legend');
+      L.DomEvent.disableClickPropagation(div);
+      L.DomEvent.disableScrollPropagation(div);
+
+      div.innerHTML = '<h4>Dam Hazard Potential</h4>';
+      for (const code of ['4', '3', '2', '1']) {
+        const item = HAZARD_STYLES[code];
+        div.innerHTML +=
+          `<label class="legend-item">` +
+            `<input type="checkbox" checked data-hazard="${code}" />` +
+            `<span class="legend-swatch" style="background:${item.fillColor};border-color:${item.color};"></span>` +
+            `<span>${item.label}</span>` +
+            `<span class="legend-count" id="count-${code}"></span>` +
+          `</label>`;
+      }
+      div.innerHTML +=
+        `<label class="legend-item" style="margin-top:6px;">` +
+          `<input type="checkbox" checked data-hydro="true" />` +
+          `<span style="width:12px;display:inline-flex;justify-content:center;">${HYDRO_BOLT_SVG}</span>` +
+          `<span>Hydroelectric</span>` +
+          `<span class="legend-count" id="count-hydro"></span>` +
+        `</label>`;
+      div.innerHTML += '<div class="legend-note">Circle size scaled by NID storage</div>';
+
+      div.addEventListener('change', function (e) {
+        const target = e.target;
+        if (target.dataset.hazard) {
+          const code = target.dataset.hazard;
+          if (target.checked) {
+            activeHazards.add(code);
+            hazardLayers[code].addTo(map);
+          } else {
+            activeHazards.delete(code);
+            map.removeLayer(hazardLayers[code]);
+          }
+          syncHydroLayer();
+        } else if (target.dataset.hydro) {
+          showHydro = target.checked;
+          syncHydroLayer();
+        }
+      });
+
+      return div;
+    };
+    legend.addTo(map);
   </script>
 </body>
 </html>
